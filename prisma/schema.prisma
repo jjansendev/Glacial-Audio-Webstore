@@ -45,6 +45,7 @@ model Order {
   updatedAt             DateTime    @updatedAt
   
   items                 OrderItem[]
+  licenses              License[]
   downloadTokens        DownloadToken[]
   
   @@index([email])
@@ -77,4 +78,20 @@ model DownloadToken {
   
   @@index([tokenHash])
   @@index([expiresAt])
+}
+
+// One random licence key per purchased product. Keys are generated with crypto.randomInt
+// (src/lib/orders.ts newLicenceKey) and never derived from customer data.
+model License {
+  id          String   @id @default(cuid())
+  orderId     String
+  productSlug String
+  key         String   @unique
+  revoked     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, productSlug])
+  @@index([productSlug])
 }
