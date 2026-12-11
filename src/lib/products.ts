@@ -5,7 +5,13 @@ export type Product = {
   tagline?: string;
   description: string;
   longDescription?: string;
+  /** Price in the smallest currency unit (cents). 15900 = 159.00. */
   price: number;
+  /**
+   * Only products with a released, signed build may be sold. The listings below are the
+   * archived JUCE prototypes (Glacial EQ, Glacial Limit v1): visible, not purchasable.
+   */
+  available: boolean;
   compareAtPrice?: number | null;
   currency?: string;
   images?: string[];
@@ -64,6 +70,7 @@ export const products: Product[] = [
     tags: ["eq", "parametric", "dynamic", "analog", "mixing", "mastering"],
     isNew: true,
     isFeatured: true,
+    available: false,
     variants: [{ id: "full-license", name: "Full License", price: 15900 }],
     systemRequirements: {
       os: ["Windows 10+", "macOS 11+"],
@@ -105,6 +112,7 @@ export const products: Product[] = [
     tags: ["limiter", "mastering", "brickwall", "true-peak", "loudness"],
     isNew: true,
     isFeatured: true,
+    available: false,
     variants: [{ id: "full-license", name: "Full License", price: 11900 }],
     systemRequirements: {
       os: ["Windows 10+", "macOS 11+"],

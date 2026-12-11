@@ -10,7 +10,7 @@ Premium boutique webstore for professional audio VST plugins. Built with Next.js
 - 🛍️ **Complete Shop** - Product catalog with 8 plugins (6 individual + 2 bundles)
 - 🔍 **Advanced Filters** - Search, category filtering, and sorting
 - 💳 **Stripe Integration** - Secure checkout with webhook fulfillment
-- 📦 **Digital Delivery** - Download tokens and license key generation
+- 📦 **Digital Delivery** - Random licence keys stored per order and emailed by the webhook (Resend)
 - 🎵 **Product Details** - Audio demos, feature lists, system requirements
 - ❓ **Support Page** - FAQ accordion and contact form
 - 📱 **Responsive Design** - Optimized for desktop and mobile
@@ -99,7 +99,6 @@ Open [http://localhost:3000](http://localhost:3000) to see your store.
 │   │   ├── api/               # API routes
 │   │   │   ├── checkout/      # Stripe checkout session
 │   │   │   ├── webhook/       # Stripe webhook handler
-│   │   │   └── license/       # License generation
 │   │   ├── products/          # Product listing and details
 │   │   ├── shop/              # Shop with filters
 │   │   ├── support/           # FAQ and contact
@@ -222,12 +221,19 @@ Creates a Stripe Checkout session.
 ### POST `/api/webhook`
 
 Stripe webhook handler. Handles:
-- `checkout.session.completed` - Creates order, generates download tokens
-- Verifies webhook signature for security
+- Verifies the webhook signature
+- `checkout.session.completed` / `async_payment_succeeded` (paid): upserts the order by session id, creates one random licence key per product, emails the keys, then marks the order `fulfilled`
+- Idempotent: Stripe retries never issue new keys or send a second email; any failure returns 500 so Stripe retries
 
-### POST `/api/license`
+Products are sold only when `available: true` in `src/lib/products.ts`; prices there are in cents and are sent to Stripe unchanged.
 
-Generates a license key (placeholder implementation).
+## Database migrations
+
+Migrations live in `prisma/migrations/` (`0_init` = the schema before licences; then licences and email delivery state).
+
+- New database: `npm run db:migrate` (`prisma migrate deploy`).
+- Database created earlier with `prisma db push`: run `npx prisma migrate resolve --applied 0_init` once, then `npm run db:migrate`.
+- Run migrations before deploying code that uses them (the webhook writes `License` rows and `Order.emailAttemptAt` / `emailSentAt`).
 
 ## Deployment
 

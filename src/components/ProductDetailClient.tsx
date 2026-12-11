@@ -63,15 +63,24 @@ export default function ProductDetailClient({ product }: ProductDetailClientProp
 
                 {/* CTAs */}
                 <div className="flex flex-col gap-3 sm:flex-row">
-                  <GlowButton
-                    href={`/checkout?product=${product.slug}`}
-                    label={
-                      <span className="flex items-center gap-2">
-                        <ShoppingCart className="h-4 w-4" />
-                        Add to Cart
-                      </span>
-                    }
-                  />
+                  {product.available ? (
+                    <GlowButton
+                      href={`/checkout?product=${product.slug}`}
+                      label={
+                        <span className="flex items-center gap-2">
+                          <ShoppingCart className="h-4 w-4" />
+                          Add to Cart
+                        </span>
+                      }
+                    />
+                  ) : (
+                    <span
+                      role="status"
+                      className="inline-flex items-center justify-center rounded-full border border-white/15 px-6 py-3 text-sm font-semibold text-white/70"
+                    >
+                      Not available yet
+                    </span>
+                  )}
                   <GlowButton href="/products" label="View All Products" variant="secondary" />
                 </div>
               </div>
