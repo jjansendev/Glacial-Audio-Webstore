@@ -227,6 +227,14 @@ Stripe webhook handler. Handles:
 
 Products are sold only when `available: true` in `src/lib/products.ts`; prices there are in cents and are sent to Stripe unchanged.
 
+## Database migrations
+
+Migrations live in `prisma/migrations/` (`0_init` = the schema before licences; then licences and email delivery state).
+
+- New database: `npm run db:migrate` (`prisma migrate deploy`).
+- Database created earlier with `prisma db push`: run `npx prisma migrate resolve --applied 0_init` once, then `npm run db:migrate`.
+- Run migrations before deploying code that uses them (the webhook writes `License` rows and `Order.emailAttemptAt` / `emailSentAt`).
+
 ## Deployment
 
 ### Vercel (Recommended)

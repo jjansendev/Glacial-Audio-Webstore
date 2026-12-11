@@ -58,3 +58,27 @@ test("metadata slugs are filtered to the catalogue", () => {
 test("email HTML is escaped", () => {
   assert.equal(escapeHtml(`<b a="x">&'`), "&lt;b a=&quot;x&quot;&gt;&amp;&#39;");
 });
+
+import { emailDecision, chargedBySlug, EMAIL_RESEND_WINDOW_MS } from "../src/lib/orders.ts";
+
+test("line items carry the product slug for the webhook", () => {
+  const r = buildLineItems(["p"], new Map([["p", product({})]]));
+  assert.ok(r.ok && r.lineItems[0].price_data.product_data.metadata.slug === "p");
+});
+
+test("email decision: send, done, and no resend after the idempotency window", () => {
+  const now = new Date("2026-12-11T12:00:00Z");
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  assert.equal(emailDecision({ emailAttemptAt: null, emailSentAt: null }, now), "send");
+  assert.equal(emailDecision({ emailAttemptAt: ago(60_000), emailSentAt: null }, now), "send");
+  assert.equal(emailDecision({ emailAttemptAt: ago(EMAIL_RESEND_WINDOW_MS), emailSentAt: null }, now), "send");
+  assert.equal(emailDecision({ emailAttemptAt: ago(EMAIL_RESEND_WINDOW_MS + 1), emailSentAt: null }, now), "needs_review");
+  assert.equal(emailDecision({ emailAttemptAt: ago(3 * 86_400_000), emailSentAt: ago(1) }, now), "done");
+});
+
+test("order lines use the amount Stripe charged, never a guess", () => {
+  const m = chargedBySlug([{ amount_total: 14900, quantity: 1, slug: "p" }, { amount_total: 500, quantity: 1, slug: null }], ["p"]);
+  assert.equal(m.get("p"), 14900);
+  assert.equal(chargedBySlug([{ amount_total: 3000, quantity: 2, slug: "q" }], ["q"]).get("q"), 1500);
+  assert.throws(() => chargedBySlug([], ["p"]), /no Stripe line item for p/);
+});

@@ -4,7 +4,7 @@ import { Resend } from "resend";
 import { stripe } from "@/lib/stripe";
 import { prisma } from "@/lib/prisma";
 import { productMap } from "@/lib/products";
-import { escapeHtml, newLicenceKey, slugsFromMetadata } from "@/lib/orders";
+import { chargedBySlug, emailDecision, escapeHtml, newLicenceKey, slugsFromMetadata } from "@/lib/orders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,8 +13,12 @@ export const dynamic = "force-dynamic";
  * Stripe webhook. On checkout.session.completed (paid):
  *  1. upsert the Order by stripeSessionId (idempotent: Stripe retries and duplicates are safe),
  *  2. create one OrderItem and one License per product, once,
- *  3. email the keys; only then mark the order "fulfilled".
+ *  3. email the keys, recording the attempt and the success in the order (emailAttemptAt / emailSentAt),
+ *     then mark the order "fulfilled".
  * Any failure returns 500 so Stripe retries; a retry reuses the stored keys and never issues new ones.
+ * Order lines store the amount Stripe actually charged (from the session's line items), not today's
+ * catalogue price. A retry arriving after Resend's 24 h idempotency window, with no recorded success,
+ * is not re-sent: the order is marked "needs_review" instead.
  */
 export async function POST(request: NextRequest) {
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
@@ -54,6 +58,21 @@ async function fulfil(session: Stripe.Checkout.Session) {
   if (!email) throw new Error("paid session without an email address");
   const slugs = slugsFromMetadata(session.metadata?.productSlugs, productMap);
   if (slugs.length === 0) throw new Error("paid session without known products");
+
+  const lines = await stripe.checkout.sessions.listLineItems(session.id, {
+    limit: 100,
+    expand: ["data.price.product"],
+  });
+  const charged = chargedBySlug(
+    lines.data.map((l) => {
+      const product = l.price?.product;
+      const slug = product && typeof product === "object" && !("deleted" in product && product.deleted)
+        ? ((product as Stripe.Product).metadata?.slug ?? null)
+        : null;
+      return { amount_total: l.amount_total, quantity: l.quantity, slug };
+    }),
+    slugs,
+  );
 
   const order = await prisma.$transaction(async (tx) => {
     const existing = await tx.order.findUnique({
@@ -96,7 +115,7 @@ async function fulfil(session: Stripe.Checkout.Session) {
       });
       const hasItem = existing?.items.some((i) => i.productId === row.id);
       if (!hasItem) {
-        await tx.orderItem.create({ data: { orderId: base.id, productId: row.id, unitPriceCents: product.price } });
+        await tx.orderItem.create({ data: { orderId: base.id, productId: row.id, unitPriceCents: charged.get(slug)! } });
       }
       const hasLicence = existing?.licenses.some((l) => l.productSlug === slug);
       if (!hasLicence) {
@@ -108,8 +127,22 @@ async function fulfil(session: Stripe.Checkout.Session) {
 
   if (order.status === "fulfilled") return;
 
+  const decision = emailDecision(order, new Date());
+  if (decision === "done") {
+    await prisma.order.update({ where: { id: order.id }, data: { status: "fulfilled" } });
+    return;
+  }
+  if (decision === "needs_review") {
+    // An earlier attempt may have delivered the email; Resend can no longer deduplicate. Do not resend.
+    await prisma.order.update({ where: { id: order.id }, data: { status: "needs_review" } });
+    console.error(`Order ${order.id} (${session.id}): licence email unconfirmed after 23 h, marked needs_review`);
+    return;
+  }
+  if (!order.emailAttemptAt) {
+    await prisma.order.update({ where: { id: order.id }, data: { emailAttemptAt: new Date() } });
+  }
   await sendLicenceEmail(email, session.id, order.licenses);
-  await prisma.order.update({ where: { id: order.id }, data: { status: "fulfilled" } });
+  await prisma.order.update({ where: { id: order.id }, data: { emailSentAt: new Date(), status: "fulfilled" } });
 }
 
 async function sendLicenceEmail(

@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "next lint",
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "prisma migrate deploy"
   },
   "dependencies": {
     "@prisma/client": "6.16.2",

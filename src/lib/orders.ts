@@ -13,7 +13,7 @@ export function isPurchasable(product: Product): boolean {
 export type LineItem = {
   price_data: {
     currency: string;
-    product_data: { name: string; description: string };
+    product_data: { name: string; description: string; metadata: { slug: string } };
     unit_amount: number;
   };
   quantity: number;
@@ -43,7 +43,7 @@ export function buildLineItems(slugs: string[], catalogue: Map<string, Product>)
     lineItems.push({
       price_data: {
         currency,
-        product_data: { name: product.name, description: product.tagline ?? product.name },
+        product_data: { name: product.name, description: product.tagline ?? product.name, metadata: { slug } },
         unit_amount: product.price,
       },
       quantity: 1,
@@ -79,4 +79,44 @@ export function slugsFromMetadata(raw: string | null | undefined, catalogue: Map
 
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
+}
+
+/** Resend keeps idempotency keys for 24 h; stay safely inside that window. */
+export const EMAIL_RESEND_WINDOW_MS = 23 * 60 * 60 * 1000;
+
+export type EmailDecision = "done" | "send" | "needs_review";
+
+/**
+ * What to do about the licence email for an order, from the delivery state stored in our database.
+ * - already sent: done;
+ * - never attempted, or attempted within the window: send (Resend's idempotency key deduplicates);
+ * - attempted longer ago than the window and not confirmed: needs_review (a resend could duplicate).
+ */
+export function emailDecision(
+  state: { emailAttemptAt: Date | null; emailSentAt: Date | null },
+  now: Date,
+): EmailDecision {
+  if (state.emailSentAt) return "done";
+  if (!state.emailAttemptAt) return "send";
+  return now.getTime() - state.emailAttemptAt.getTime() <= EMAIL_RESEND_WINDOW_MS ? "send" : "needs_review";
+}
+
+/**
+ * Amount charged per product slug, from Stripe's line items (product metadata.slug set at checkout).
+ * Throws when a purchased slug has no charged line, so the order is never stored with a guessed price.
+ */
+export function chargedBySlug(
+  lines: Array<{ amount_total: number; quantity: number | null; slug: string | null }>,
+  slugs: string[],
+): Map<string, number> {
+  const charged = new Map<string, number>();
+  for (const line of lines) {
+    if (!line.slug) continue;
+    const qty = line.quantity && line.quantity > 0 ? line.quantity : 1;
+    charged.set(line.slug, Math.round(line.amount_total / qty));
+  }
+  for (const slug of slugs) {
+    if (!charged.has(slug)) throw new Error(`no Stripe line item for ${slug}`);
+  }
+  return charged;
 }

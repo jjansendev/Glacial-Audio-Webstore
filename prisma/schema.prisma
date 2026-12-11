@@ -38,7 +38,11 @@ model Order {
   stripeSessionId       String?     @unique
   stripePaymentIntentId String?     @unique
   email                 String
-  status                String      @default("pending") // pending, paid, fulfilled, failed
+  status                String      @default("pending") // pending, paid, fulfilled, needs_review, failed
+  // Licence email delivery state, kept in our database so a late Stripe retry (up to 3 days)
+  // never sends a second email after Resend's 24 h idempotency window has expired.
+  emailAttemptAt        DateTime?
+  emailSentAt           DateTime?
   totalCents            Int
   currency              String      @default("usd")
   createdAt             DateTime    @default(now())
